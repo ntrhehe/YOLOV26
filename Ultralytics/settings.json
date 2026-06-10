@@ -1,0 +1,21 @@
+{
+  "settings_version": "0.0.6",
+  "datasets_dir": "E:\\experiment\\YOLOv26\\datasets",
+  "weights_dir": "weights",
+  "runs_dir": "runs",
+  "uuid": "9d673c1d33d7bb41e1a0b83a196cc777cd7ab8f2fd82b19ef5147c1446653ad6",
+  "sync": true,
+  "api_key": "",
+  "openai_api_key": "",
+  "clearml": true,
+  "comet": true,
+  "dvc": true,
+  "hub": true,
+  "mlflow": true,
+  "neptune": true,
+  "raytune": true,
+  "tensorboard": false,
+  "wandb": false,
+  "vscode_msg": true,
+  "openvino_msg": true
+}

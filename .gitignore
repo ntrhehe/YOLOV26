@@ -1,0 +1,35 @@
+﻿# === 数据集 & 输出 ===
+datasets/
+sliced_dataset/
+predictions/
+runs/
+
+# === 模型权重 ===
+*.pt
+
+# === Python 缓存 ===
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+
+# === IDE ===
+.idea/
+*.swp
+*.swo
+
+# === 系统 ===
+Thumbs.db
+.DS_Store
+
+# === 备份 ===
+*.bak
+
+# === torchscript 模型文件 ===
+mobileclip2_b.ts
+
+# === 学习笔记 ===
+yolo 学习.txt
+
+# === 旧的说明文档（已替换为 README.md） ===
+README_遥感训练预测.md
