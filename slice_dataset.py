@@ -1,6 +1,8 @@
 ﻿"""
 遥感大图切片工具 - 训练数据预处理
 ==========================================
+s输入：
+1dir文件夹：包括同名的jpg和对应的标注（在同一文件夹）
 功能：
   1. 将大图滑动切分成 tile_size × tile_size 的小切片
   2. 如果提供了大图标注文件 (YOLO 格式)，自动切割标签坐标
@@ -39,8 +41,8 @@ def parse_args():
     parser = argparse.ArgumentParser(description="遥感大图切片预处理")
     parser.add_argument("--image", help="单张大图路径")
     parser.add_argument("--label", help="对应的 YOLO 标签路径 (可选)")
-    parser.add_argument("--dir",default=r'E:\Users\zhuawawa\Desktop\yolo_label\0607', help="批量处理：包含大图的文件夹")
-    parser.add_argument("--output", default="sliced_dataset1", help="输出目录")
+    parser.add_argument("--dir",default=r'E:\Users\zhuawawa\Desktop\yolo_label\0627', help="批量处理：包含大图的文件夹")
+    parser.add_argument("--output", default=r"E:\Users\zhuawawa\Desktop\yolo_label\0627\sliced_dataset1", help="输出目录")
     parser.add_argument("--tile-size", type=int, default=640, help="切片大小 (默认 640)")
     parser.add_argument("--overlap", type=float, default=0.0,
                         help="训练切片重叠比例 (默认 0, 训练阶段通常不重叠)")
@@ -50,6 +52,8 @@ def parse_args():
                         help="最小目标数: 丢弃空白或目标太少的切片 (默认 1)")
     parser.add_argument("--skip-empty", action="store_true", default=True,
                         help="跳过无目标切片 (默认开启)")
+    parser.add_argument("--keep-empty-ratio", type=float, default=0.0,
+                        help="保留空白切片作为负样本的比例 0.0~1.0 (默认 0.0 即全部丢弃)")
     return parser.parse_args()
 
 
@@ -67,9 +71,14 @@ def read_yolo_labels(label_path):
 
 
 def slice_image_and_labels(image_path, label_path=None, tile_size=640,
-                           overlap=0.0, min_object=1, skip_empty=True):
+                           overlap=0.0, min_object=1, skip_empty=True,
+                           keep_empty_ratio=0.0):
     """
     切分大图及对应标签。
+
+    keep_empty_ratio: 保留空白切片作为负样本的比例 (0.0~1.0)
+                      > 0 时从被丢弃的空白切片中按比例随机抽样保留
+
     返回: [(tile_img, tile_labels, x_offset, y_offset), ...]
         tile_labels 中坐标为相对于 tile 的 YOLO 归一化坐标
     """
@@ -85,6 +94,7 @@ def slice_image_and_labels(image_path, label_path=None, tile_size=640,
     all_labels = read_yolo_labels(label_path) if label_path else []
 
     tiles = []
+    empty_tiles = []  # 收集被丢弃的空白切片
 
     for y in range(0, h, stride):
         for x in range(0, w, stride):
@@ -150,9 +160,18 @@ def slice_image_and_labels(image_path, label_path=None, tile_size=640,
 
             # 过滤空切片
             if skip_empty and len(tile_labels) < min_object:
+                if keep_empty_ratio > 0:
+                    empty_tiles.append((tile_img, tile_labels, x1, y1))
                 continue
 
             tiles.append((tile_img, tile_labels, x1, y1))
+
+    # 按比例随机保留空白切片作为负样本
+    if keep_empty_ratio > 0 and empty_tiles:
+        n_keep = max(1, int(len(empty_tiles) * keep_empty_ratio))
+        random.shuffle(empty_tiles)
+        tiles.extend(empty_tiles[:n_keep])
+        print(f"    [负样本] 保留 {n_keep}/{len(empty_tiles)} 个空白切片")
 
     return tiles
 
@@ -188,6 +207,7 @@ def process_single_image(image_path, label_path, args):
         overlap=args.overlap,
         min_object=args.min_object,
         skip_empty=args.skip_empty,
+        keep_empty_ratio=args.keep_empty_ratio,
     )
 
     img_name = Path(image_path).stem

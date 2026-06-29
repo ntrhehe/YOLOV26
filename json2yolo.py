@@ -15,10 +15,15 @@ Dir layout:
 import json, os, io
 
 # ============ CONFIG ============
-IMG_DIR = r"E:\Users\zhuawawa\Desktop\yolo标注\0607"
+IMG_DIR = r"E:\Users\zhuawawa\Desktop\yolo_label\0627"
 
 CLASS_MAP = {
     "diangan": 0,
+    "snb": 1,
+    "langan": 2,
+    "water": 3,
+    "bmx": 4,
+    "jgk": 5,
 }
 # ================================
 

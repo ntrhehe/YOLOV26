@@ -37,12 +37,12 @@ ogr.UseExceptions()
 def parse_args():
     parser = argparse.ArgumentParser(description="SAHI 滑动窗口批量预测 + 地理坐标SHP导出")
     parser.add_argument(
-        "--dir", default=r"E:\Users\zhuawawa\Desktop\UAV-location\test",
+        "--dir", default=r"E:\Users\zhuawawa\Desktop\UAV-location\test\geo",
         help="待预测的图片目录 (支持 .tif/.jpg/.png)"
     )
     parser.add_argument(
         "--weights",
-        default=r"E:\experiment\YOLOv26\runs\detect\train-2\weights\best.pt",
+        default=r"E:\experiment\YOLOv26\runs\detect\train-9\weights\best.pt",
         help="训练好的 YOLO 权重路径 (.pt)"
     )
     parser.add_argument("--output", default="predictions", help="输出目录 (默认: predictions)")

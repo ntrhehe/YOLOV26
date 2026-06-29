@@ -40,6 +40,7 @@ YOLO 标签格式（归一化坐标）：
 
 ```bash
 python slice_dataset.py --dir raw_data/ --output sliced_data/
+保证同名图片和标注都在dir文件夹中
 ```
 
 切片输出目录结构：

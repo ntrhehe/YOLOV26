@@ -4,7 +4,7 @@ from ultralytics import YOLO
 if __name__ == '__main__':
 
     # 1. 加载预训练模型 (推荐使用最新的 YOLO26)
-    model = YOLO("yolo26n.pt")
+    model = YOLO("yolo26l.pt")
 
     # 2. 开始训练
     # data: 指向你的 yaml 文件
@@ -16,6 +16,7 @@ if __name__ == '__main__':
     data=r"E:\experiment\YOLOv26\sliced_dataset\data.yaml",
     epochs=100,
     imgsz=640,
+    batch=8,
     plots=True,
     rect=True,
     workers=0
@@ -25,6 +26,8 @@ if __name__ == '__main__':
     # 默认情况下，train 模式在每个 epoch 结束都会显示验证精度
     metrics = model.val()
     print(f"当前测试精度 (mAP50-95): {metrics.box.map}")
+
+
 
     # 4. 对新图像进行推理并显示结果
     # results = model.predict(source="path/to/test/images", save=True)
