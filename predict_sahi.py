@@ -21,12 +21,11 @@ import argparse
 import os
 import sys
 import math
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
 import numpy as np
 from sahi import AutoDetectionModel
-from sahi.predict import get_sliced_prediction
 
 from osgeo import gdal, ogr, osr
 gdal.SetConfigOption("GTIFF_SRS_SOURCE", "EPSG")
@@ -37,7 +36,7 @@ ogr.UseExceptions()
 def parse_args():
     parser = argparse.ArgumentParser(description="SAHI 滑动窗口批量预测 + 地理坐标SHP导出")
     parser.add_argument(
-        "--dir", default=r"E:\Users\zhuawawa\Desktop\UAV-location\test\geo",
+        "--dir", default=r"E:\Users\zhuawawa\Desktop\UAV-location\test",
         help="待预测的图片目录 (支持 .tif/.jpg/.png)"
     )
     parser.add_argument(
@@ -51,8 +50,8 @@ def parse_args():
         help="切片大小 (默认: 640, 应与训练 imgsz 一致)"
     )
     parser.add_argument(
-        "--overlap", type=float, default=0.2,
-        help="切片重叠比例 0.0~1.0 (默认: 0.2, 即 20%%)"
+        "--overlap", type=float, default=0.1,
+        help="切片重叠比例 0.0~1.0 (默认: 0.1, 即 10%%)"
     )
     parser.add_argument(
         "--conf", type=float, default=0.4,
@@ -256,17 +255,12 @@ def main():
             print(f"  GeoTransform: origin=({geotransform[0]:.4f},{geotransform[3]:.4f}) "
                   f"px_size=({geotransform[1]:.6f},{geotransform[5]:.6f})")
 
-        # 用 GDAL 读取整张图为 numpy 数组 (HWC)
+        # 打开 GDAL 数据集但不读入内存 (后续逐 tile 按需读取)
         ds = gdal.Open(str(img_path))
         img_w = ds.RasterXSize
         img_h = ds.RasterYSize
-        bands_data = [ds.GetRasterBand(b).ReadAsArray() for b in range(1, ds.RasterCount + 1)]
-        ds = None
-        if len(bands_data) == 1:
-            full_img = np.stack([bands_data[0]] * 3, axis=-1)
-        else:
-            full_img = np.stack(bands_data[:3], axis=-1)
-        print(f"  图片尺寸: {img_w}x{img_h}  band={len(bands_data)}")
+        n_bands = ds.RasterCount
+        print(f"  图片尺寸: {img_w}x{img_h}  band={n_bands}")
 
         # 滑动切片参数
         tile = args.tile_size
@@ -293,21 +287,23 @@ def main():
                 if slice_idx % 20 == 0 or slice_idx == 1 or slice_idx == total_slices:
                     print(f"    切片 [{slice_idx}/{total_slices}]  ({row+1},{col+1})  offset=({x_start},{y_start})")
 
-                chip = full_img[y_start:y_start + tile, x_start:x_start + tile]
-                result = get_sliced_prediction(
-                    image=chip,
-                    detection_model=detection_model,
-                    slice_height=tile,
-                    slice_width=tile,
-                    overlap_height_ratio=args.overlap,
-                    overlap_width_ratio=args.overlap,
-                    postprocess_type="NMS",
-                    postprocess_match_metric="IOS",
-                    postprocess_match_threshold=args.iou,
-                    perform_standard_pred=False,
-                    verbose=0,
+                # GDAL 按需读取 tile，不加载全图
+                bands = []
+                for b in range(1, min(n_bands, 3) + 1):
+                    band = ds.GetRasterBand(b)
+                    bands.append(band.ReadAsArray(x_start, y_start, tile, tile))
+                if n_bands == 1:
+                    chip = np.stack([bands[0]] * 3, axis=-1)
+                else:
+                    chip = np.stack(bands[:3], axis=-1)
+
+                # 直接用 SAHI 模型推理，无需 get_sliced_prediction 二次切片
+                detection_model.perform_inference(chip)
+                detection_model.convert_original_predictions(
+                    shift_amount=[[0, 0]],
+                    full_shape=[tile, tile],
                 )
-                for pred in result.object_prediction_list:
+                for pred in detection_model.object_prediction_list:
                     bx1, by1, bx2, by2 = pred.bbox.to_voc_bbox()
                     all_detections.append((
                         bx1 + x_start, by1 + y_start,
@@ -318,7 +314,6 @@ def main():
 
         # 全局 NMS 去重（按类别分组）
         print(f"  切片推理完成, 共 {len(all_detections)} 个候选框, 全局NMS去重...")
-        from collections import defaultdict
         groups = defaultdict(list)
         for det in all_detections:
             groups[det[4]].append(det)
@@ -351,12 +346,24 @@ def main():
             for cls_name, count in img_class_counts.most_common():
                 print(f"    {cls_name}: {count}")
 
-        # 可视化（用缩略图）
+        # 可视化（用缩略图，GDAL 下采样读取避免全图加载）
         try:
             from PIL import Image, ImageDraw
             scale = max(1, img_w // 2000)
             small_w = img_w // scale; small_h = img_h // scale
-            vis_arr = full_img[::scale, ::scale] if scale > 1 else full_img
+
+            # GDAL 直接读取下采样版本，不加载全图
+            vis_bands = []
+            for b in range(1, min(n_bands, 3) + 1):
+                band = ds.GetRasterBand(b)
+                vis_bands.append(band.ReadAsArray(
+                    0, 0, img_w, img_h,
+                    buf_xsize=small_w, buf_ysize=small_h,
+                ))
+            if n_bands == 1:
+                vis_arr = np.stack([vis_bands[0]] * 3, axis=-1)
+            else:
+                vis_arr = np.stack(vis_bands[:3], axis=-1)
             img_pil = Image.fromarray(vis_arr)
             draw = ImageDraw.Draw(img_pil)
             for d in detections:
@@ -375,6 +382,8 @@ def main():
             print(f"  SHP导出: {shp_path.name} ({n_shp} 个多边形)")
         elif geotransform is None:
             print(f"  SHP导出: 跳过 (无地理坐标)")
+
+        ds = None  # 关闭数据集
 
         global_total += n
         global_class_counts.update(img_class_counts)
